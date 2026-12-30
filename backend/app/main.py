@@ -1,11 +1,11 @@
-"""Nexgile-EduSage FastAPI Application Entrypoint."""
+"""Nexgile-EduSage FastAPI Application Entrypoint (Cloud/EKS Ready)."""
 
 from contextlib import asynccontextmanager
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
+from fastapi.responses import PlainTextResponse
 
 from app.api.routes import (
     admissions,
@@ -29,24 +29,37 @@ from app.api.routes import (
     users,
 )
 from app.core.config import settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import check_database_health
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
+from app.core.metrics import PrometheusMetricsMiddleware, render_prometheus_metrics
+from app.core.secrets import hydrate_secrets_from_aws
 import app.models  # noqa: F401
 
 configure_logging(debug=settings.debug)
 logger = logging.getLogger(__name__)
+_STARTUP_COMPLETE = False
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Startup & shutdown lifecycle hook."""
+    """Startup & shutdown lifecycle hook with optional AWS Secrets Manager hydration."""
+    global _STARTUP_COMPLETE
+    hydrate_secrets_from_aws()
     settings.upload_path.mkdir(parents=True, exist_ok=True)
-    logger.info("Starting %s v%s (%s)", settings.app_name, settings.version, settings.app_env)
-    logger.info("Database backend: %s", "SQLite" if settings.is_sqlite else "PostgreSQL/External")
-    logger.info("AI provider mode: %s | OCR provider: %s", settings.ai_provider, settings.ocr_provider)
+    logger.info("Starting %s v%s (env=%s)", settings.app_name, settings.version, settings.app_env)
+    logger.info(
+        "Database=%s | Storage=%s | AI=%s | OCR=%s | Redis=%s",
+        "sqlite" if settings.is_sqlite else "postgresql+psycopg",
+        settings.storage_provider,
+        settings.ai_provider,
+        settings.ocr_provider,
+        settings.redis_enabled,
+    )
+    _STARTUP_COMPLETE = True
     yield
-    logger.info("Shutting down %s", settings.app_name)
+    _STARTUP_COMPLETE = False
+    logger.info("Gracefully shutting down %s", settings.app_name)
 
 
 def create_app() -> FastAPI:
@@ -55,14 +68,17 @@ def create_app() -> FastAPI:
         version=settings.version,
         description=(
             "Enterprise AI-Powered Admission & Enrollment Management Portal API. "
-            "Centralizes student recruitment, applications, document verification, academic review, "
-            "human-approved decisions, CRM, events, financial aid, analytics, and RAG-powered assistance."
+            "Supports PostgreSQL 16+ with pgvector, Amazon S3, AWS Bedrock, Redis, "
+            "Prometheus metrics, and Amazon EKS deployment."
         ),
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
         lifespan=lifespan,
     )
+
+    if settings.prometheus_enabled:
+        app.add_middleware(PrometheusMetricsMiddleware)
 
     app.add_middleware(
         CORSMiddleware,
@@ -98,25 +114,45 @@ def create_app() -> FastAPI:
     ):
         app.include_router(router_module.router, prefix=prefix)
 
+    @app.get("/health/live", tags=["System"])
+    def liveness_probe() -> dict:
+        """Kubernetes liveness probe."""
+        return {"status": "alive", "version": settings.version}
+
+    @app.get("/health/startup", tags=["System"])
+    def startup_probe(response: Response) -> dict:
+        """Kubernetes startup probe."""
+        if not _STARTUP_COMPLETE:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+            return {"status": "starting"}
+        return {"status": "started", "version": settings.version}
+
+    @app.get("/health/ready", tags=["System"])
     @app.get("/health", tags=["System"])
     @app.get(f"{prefix}/health", tags=["System"])
-    def health_check() -> dict:
-        """Liveness & database connectivity health check."""
-        db_ok = False
-        try:
-            with SessionLocal() as db:
-                db.execute(text("SELECT 1"))
-                db_ok = True
-        except Exception as exc:
-            logger.error("Health check DB error: %s", exc)
+    def readiness_probe(response: Response) -> dict:
+        """Readiness probe verifying database connectivity and pgvector status."""
+        db_info = check_database_health()
+        db_ok = db_info["connected"]
+        if not db_ok:
+            response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return {
             "status": "healthy" if db_ok else "degraded",
             "service": settings.app_name,
             "version": settings.version,
+            "environment": settings.app_env,
             "database": "connected" if db_ok else "unreachable",
+            "db_dialect": db_info["dialect"],
+            "pgvector": db_info["pgvector"],
+            "storage_provider": settings.storage_provider,
             "ai_provider": settings.ai_provider,
             "ocr_provider": settings.ocr_provider,
         }
+
+    @app.get("/metrics", response_class=PlainTextResponse, tags=["Observability"])
+    def prometheus_metrics() -> str:
+        """Prometheus exposition endpoint scraped by monitoring stack."""
+        return render_prometheus_metrics()
 
     @app.get("/", tags=["System"])
     def root() -> dict:
@@ -126,6 +162,7 @@ def create_app() -> FastAPI:
             "docs": "/docs",
             "redoc": "/redoc",
             "openapi": "/openapi.json",
+            "metrics": "/metrics",
             "api_prefix": prefix,
         }
 

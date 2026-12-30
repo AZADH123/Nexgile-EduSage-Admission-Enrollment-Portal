@@ -45,6 +45,43 @@ SENSITIVE_KEYWORDS = {
 
 
 def _retrieve_knowledge_docs(db: Session, query: str, top_k: int = 4) -> list[tuple[KnowledgeDocument, float]]:
+    # 1. Try pgvector similarity search on PostgreSQL when Bedrock embeddings are enabled
+    if (
+        settings.is_postgres
+        and settings.pgvector_enabled
+        and settings.embedding_provider.lower() == "bedrock"
+    ):
+        try:
+            from sqlalchemy import text
+
+            from app.integrations.bedrock_provider import get_bedrock_client
+
+            q_vec = get_bedrock_client().embed_text(query)
+            vec_literal = "[" + ",".join(f"{v:.6f}" for v in q_vec) + "]"
+            rows = db.execute(
+                text(
+                    """
+                    SELECT knowledge_document_id, (1 - (embedding <=> CAST(:qvec AS vector))) AS similarity
+                    FROM knowledge_embeddings
+                    ORDER BY embedding <=> CAST(:qvec AS vector)
+                    LIMIT :lim
+                    """
+                ),
+                {"qvec": vec_literal, "lim": top_k},
+            ).fetchall()
+            if rows:
+                doc_ids = [r[0] for r in rows]
+                docs_map = {
+                    d.id: d
+                    for d in db.query(KnowledgeDocument)
+                    .filter(KnowledgeDocument.id.in_(doc_ids), KnowledgeDocument.is_active.is_(True))
+                    .all()
+                }
+                return [(docs_map[r[0]], float(r[1])) for r in rows if r[0] in docs_map]
+        except Exception as exc:
+            logger.warning("pgvector search unavailable (%s); falling back to TF-IDF.", type(exc).__name__)
+
+    # 2. Offline TF-IDF fallback (works seamlessly on SQLite and PostgreSQL without API keys)
     docs = db.query(KnowledgeDocument).filter(KnowledgeDocument.is_active.is_(True)).all()
     if not docs:
         return []
@@ -122,6 +159,22 @@ def _gather_live_db_context(db: Session, query: str, user: Optional[User]) -> tu
 
 def _generate_with_external_llm(question: str, context_text: str) -> tuple[Optional[str], Optional[str]]:
     provider = settings.ai_provider.lower()
+    if provider == "bedrock":
+        try:
+            from app.integrations.bedrock_provider import get_bedrock_client
+
+            res = get_bedrock_client().converse(
+                system_prompt=(
+                    "You are Nexgile-EduSage Admissions Assistant. Answer strictly using the provided "
+                    "institutional context. Be concise, accurate, and cite sources. "
+                    "Do not make final admission decisions."
+                ),
+                user_message=f"Context:\n{context_text}\n\nQuestion: {question}",
+            )
+            return res["text"], "bedrock"
+        except Exception as exc:
+            logger.warning("AWS Bedrock generation failed (%s); using grounded RAG fallback.", type(exc).__name__)
+
     if provider == "openai" and settings.openai_api_key:
         try:
             from openai import OpenAI  # type: ignore

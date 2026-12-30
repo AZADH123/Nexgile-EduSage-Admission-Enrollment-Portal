@@ -1,14 +1,15 @@
-"""SQLAlchemy 2.0 database engine, session factory, and declarative base.
+"""SQLAlchemy 2.0 database engine, pooling, and session factory.
 
-Supports SQLite (with mandatory foreign-key enforcement & WAL mode) out of the box
-and swaps cleanly to PostgreSQL via DATABASE_URL without modifying business logic.
+Production: PostgreSQL 16+ via Psycopg 3 with configurable pool, pre-ping,
+recycle, and optional SSL mode for Amazon RDS.
+Testing/Fallback: SQLite with foreign-key enforcement & WAL mode.
 """
 
 from collections.abc import Generator
 from pathlib import Path
 import logging
 
-from sqlalchemy import create_engine, event, MetaData
+from sqlalchemy import MetaData, create_engine, event, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -40,18 +41,23 @@ def _ensure_sqlite_directory(database_url: str) -> None:
 
 def _build_engine(database_url: str) -> Engine:
     _ensure_sqlite_directory(database_url)
-    connect_args = {}
-    engine_kwargs = {"pool_pre_ping": True, "future": True}
+    connect_args: dict = {}
+    engine_kwargs: dict = {"pool_pre_ping": True, "future": True}
 
     if database_url.startswith("sqlite"):
         connect_args["check_same_thread"] = False
     else:
-        engine_kwargs["pool_size"] = 10
-        engine_kwargs["max_overflow"] = 20
+        engine_kwargs["pool_size"] = settings.db_pool_size
+        engine_kwargs["max_overflow"] = settings.db_max_overflow
+        engine_kwargs["pool_timeout"] = settings.db_pool_timeout
+        engine_kwargs["pool_recycle"] = settings.db_pool_recycle
+        if settings.db_ssl_mode:
+            connect_args["sslmode"] = settings.db_ssl_mode
 
     eng = create_engine(database_url, connect_args=connect_args, **engine_kwargs)
 
     if database_url.startswith("sqlite"):
+
         @event.listens_for(eng, "connect")
         def _set_sqlite_pragmas(dbapi_connection, _connection_record):  # noqa: ANN001
             cursor = dbapi_connection.cursor()
@@ -77,3 +83,29 @@ def get_db() -> Generator[Session, None, None]:
         raise
     finally:
         db.close()
+
+
+def check_database_health() -> dict:
+    """Verify database connectivity and pgvector availability."""
+    status_info = {
+        "connected": False,
+        "dialect": "sqlite" if settings.is_sqlite else "postgresql",
+        "pgvector": False,
+        "pool_status": None,
+    }
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+            status_info["connected"] = True
+            if conn.dialect.name == "postgresql":
+                row = conn.execute(
+                    text("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+                ).first()
+                status_info["pgvector"] = bool(row)
+                if row:
+                    status_info["pgvector_version"] = row[0]
+        if hasattr(engine.pool, "status"):
+            status_info["pool_status"] = engine.pool.status()
+    except Exception as exc:
+        logger.error("Database health check failed: %s", exc)
+    return status_info

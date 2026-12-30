@@ -1,4 +1,43 @@
 services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: edusage-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nexgile_edusage}
+      POSTGRES_USER: ${POSTGRES_USER:-edusage_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-edusage_dev_password_change_me}
+    ports:
+      - "5432:5432"
+    volumes:
+      - edusage_pg_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-edusage_app} -d ${POSTGRES_DB:-nexgile_edusage}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - edusage-net
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: edusage-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - edusage_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - edusage-net
+
   backend:
     build:
       context: ./backend
@@ -8,25 +47,38 @@ services:
     ports:
       - "8000:8000"
     environment:
-      APP_ENV: production
-      DEBUG: "false"
-      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-nexgile-edusage-2026}
-      DATABASE_URL: sqlite:////app/data/nexgile_edusage.db
+      APP_ENV: ${APP_ENV:-development}
+      DEBUG: ${DEBUG:-false}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-use-secrets-manager}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-edusage_app}:${POSTGRES_PASSWORD:-edusage_dev_password_change_me}@postgres:5432/${POSTGRES_DB:-nexgile_edusage}
+      PGVECTOR_ENABLED: "true"
+      REDIS_ENABLED: "true"
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
       UPLOAD_DIR: /app/uploads
-      CORS_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:80,http://localhost
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
       AI_PROVIDER: ${AI_PROVIDER:-fallback}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-tfidf}
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080
       OCR_PROVIDER: ${OCR_PROVIDER:-mock}
+    command:
+      - sh
+      - -c
+      - "alembic upgrade head && python -m app.scripts.seed && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
     volumes:
-      - edusage_db_data:/app/data
       - edusage_uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health/ready"]
       interval: 20s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 25s
     networks:
       - edusage-net
 
@@ -39,12 +91,12 @@ services:
     container_name: edusage-frontend
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - "3000:8080"
     depends_on:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 20s
       timeout: 5s
       retries: 3
@@ -53,8 +105,10 @@ services:
       - edusage-net
 
 volumes:
-  edusage_db_data:
-    name: edusage_db_data
+  edusage_pg_data:
+    name: edusage_pg_data
+  edusage_redis_data:
+    name: edusage_redis_data
   edusage_uploads:
     name: edusage_uploads
 

@@ -1,0 +1,67 @@
+name: Deploy Production (EKS - Approval Required)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Immutable production release tag (e.g. v2.0.0)"
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/docker-build.yml
+    with:
+      env_prefix: production
+      image_tag: production-${{ inputs.release_version || github.event.release.tag_name }}
+    secrets: inherit
+
+  deploy-production:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production # Requires manual GitHub Environment reviewer approval!
+    env:
+      AWS_REGION: us-east-1
+      EKS_CLUSTER_NAME: nexgile-edusage-production-eks
+      NAMESPACE: nexgile-production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ACTIONS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure kubeconfig
+        run: aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
+
+      - name: Run controlled Alembic DB migration Job
+        run: |
+          kubectl -n "$NAMESPACE" delete job edusage-db-migrate --ignore-not-found=true
+          sed "s|ACCOUNT_ID.dkr.ecr.us-east-1.amazonaws.com/nexgile-edusage-backend:production-v1.0.0|${{ needs.build.outputs.backend_image }}|g" \
+            infrastructure/k8s/base/migration-job.yaml | kubectl -n "$NAMESPACE" apply -f -
+          kubectl -n "$NAMESPACE" wait --for=condition=complete job/edusage-db-migrate --timeout=180s
+
+      - name: Deploy immutable images & verify rollout
+        id: rollout
+        run: |
+          kubectl -n "$NAMESPACE" set image deployment/edusage-backend backend="${{ needs.build.outputs.backend_image }}"
+          kubectl -n "$NAMESPACE" set image deployment/edusage-frontend frontend="${{ needs.build.outputs.frontend_image }}"
+          kubectl -n "$NAMESPACE" rollout status deployment/edusage-backend --timeout=300s
+          kubectl -n "$NAMESPACE" rollout status deployment/edusage-frontend --timeout=300s
+
+      - name: Smoke tests
+        run: |
+          kubectl -n "$NAMESPACE" exec deploy/edusage-backend -- curl -fsS http://127.0.0.1:8000/health/ready
+          kubectl -n "$NAMESPACE" exec deploy/edusage-frontend -- wget -qO- http://127.0.0.1:8080/healthz
+
+      - name: Rollback on failure
+        if: failure() && steps.rollout.outcome == 'failure'
+        run: |
+          kubectl -n "$NAMESPACE" rollout undo deployment/edusage-backend
+          kubectl -n "$NAMESPACE" rollout undo deployment/edusage-frontend

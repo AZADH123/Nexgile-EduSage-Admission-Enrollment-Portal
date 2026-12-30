@@ -1,0 +1,72 @@
+name: Docker Build & Push to ECR
+
+on:
+  workflow_call:
+    inputs:
+      env_prefix:
+        required: true
+        type: string
+      image_tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      env_prefix:
+        description: "Tag prefix (development or production)"
+        required: true
+        default: "development"
+      image_tag:
+        description: "Immutable image tag"
+        required: true
+        default: "development-manual"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    outputs:
+      backend_image: ${{ steps.meta.outputs.backend_image }}
+      frontend_image: ${{ steps.meta.outputs.frontend_image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ACTIONS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Compute image metadata
+        id: meta
+        run: |
+          REG="${{ steps.login-ecr.outputs.registry }}"
+          echo "backend_image=${REG}/nexgile-edusage-backend:${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+          echo "frontend_image=${REG}/nexgile-edusage-frontend:${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build images
+        run: |
+          docker build -t "${{ steps.meta.outputs.backend_image }}" ./backend
+          docker build -t "${{ steps.meta.outputs.frontend_image }}" ./frontend
+
+      - name: Scan images with Trivy (fail on CRITICAL)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "${{ steps.meta.outputs.backend_image }}"
+          severity: "CRITICAL"
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Push images to Amazon ECR
+        run: |
+          docker push "${{ steps.meta.outputs.backend_image }}"
+          docker push "${{ steps.meta.outputs.frontend_image }}"

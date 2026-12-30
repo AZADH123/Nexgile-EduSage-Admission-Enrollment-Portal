@@ -1,0 +1,39 @@
+{
+  "title": "Nexgile-EduSage Production Overview",
+  "schemaVersion": 39,
+  "tags": ["nexgile-edusage", "fastapi", "bedrock", "eks"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "HTTP Request Rate (req/s)",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "sum(rate(edusage_http_requests_total[5m])) by (method, status)" }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Average API Latency (seconds)",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "sum(rate(edusage_http_request_duration_seconds_sum[5m])) by (path) / sum(rate(edusage_http_request_duration_seconds_count[5m])) by (path)" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "AI / Bedrock Request Rate & Failures",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "sum(rate(edusage_ai_requests_total[5m])) by (provider, status)" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Bedrock Throttled Requests",
+      "type": "stat",
+      "targets": [
+        { "expr": "edusage_ai_throttled_total" }
+      ]
+    }
+  ]
+}

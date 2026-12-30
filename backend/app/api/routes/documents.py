@@ -155,3 +155,52 @@ def verify_document(
     db.commit()
     db.refresh(doc)
     return DocumentResponse.model_validate(doc)
+
+
+@router.post("/presign-upload")
+def presign_s3_upload(
+    application_id: int = Form(...),
+    filename: str = Form(...),
+    content_type: str = Form("application/pdf"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Issue a short-lived Amazon S3 presigned PUT URL (private SSE-encrypted bucket)."""
+    from app.core.config import settings
+    from app.core.exceptions import ValidationAppError
+    from app.integrations.s3_storage import get_s3_storage
+
+    if settings.storage_provider.lower() != "s3":
+        raise ValidationAppError("Presigned S3 uploads require STORAGE_PROVIDER=s3 and S3_BUCKET_NAME.")
+    app = db.query(Application).options(joinedload(Application.student)).filter(Application.id == application_id).first()
+    if not app:
+        raise NotFoundError("Application not found")
+    is_owner = app.student and app.student.user_id == current_user.id
+    if not is_owner and not has_any_role(current_user, RoleName.INSTITUTION_ADMIN, RoleName.ADMISSION_OFFICER):
+        raise ForbiddenError("Not authorized to upload documents for this application")
+    return get_s3_storage().generate_presigned_upload_url(application_id, filename, content_type)
+
+
+@router.get("/{document_id}/presign-download")
+def presign_s3_download(
+    document_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Issue a short-lived Amazon S3 presigned GET URL with ownership/RBAC enforcement."""
+    from app.core.config import settings
+    from app.core.exceptions import ValidationAppError
+    from app.integrations.s3_storage import get_s3_storage
+
+    if settings.storage_provider.lower() != "s3":
+        raise ValidationAppError("Presigned S3 downloads require STORAGE_PROVIDER=s3 and S3_BUCKET_NAME.")
+    doc = db.query(Document).options(joinedload(Document.application).joinedload(Application.student)).filter(Document.id == document_id).first()
+    if not doc:
+        raise NotFoundError("Document not found")
+    is_owner = doc.application.student and doc.application.student.user_id == current_user.id
+    if not is_owner and not has_any_role(
+        current_user, RoleName.INSTITUTION_ADMIN, RoleName.ADMISSION_OFFICER, RoleName.REVIEWER, RoleName.FINANCIAL_AID_OFFICER
+    ):
+        raise ForbiddenError("Not authorized to download this document")
+    url = get_s3_storage().generate_presigned_download_url(doc.stored_path, filename=doc.original_filename)
+    return {"document_id": doc.id, "download_url": url, "expires_in": settings.s3_presign_expiration_seconds}

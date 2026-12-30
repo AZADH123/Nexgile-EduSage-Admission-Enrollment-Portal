@@ -1,0 +1,48 @@
+name: Deploy Development (EKS)
+
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/docker-build.yml
+    with:
+      env_prefix: development
+      image_tag: development-${{ github.sha }}
+    secrets: inherit
+
+  deploy-dev:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: development
+    env:
+      AWS_REGION: us-east-1
+      EKS_CLUSTER_NAME: nexgile-edusage-development-eks
+      NAMESPACE: nexgile-development
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_ACTIONS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Configure kubeconfig
+        run: aws eks update-kubeconfig --region "$AWS_REGION" --name "$EKS_CLUSTER_NAME"
+
+      - name: Update EKS deployments
+        run: |
+          kubectl -n "$NAMESPACE" set image deployment/edusage-backend backend="${{ needs.build.outputs.backend_image }}"
+          kubectl -n "$NAMESPACE" set image deployment/edusage-frontend frontend="${{ needs.build.outputs.frontend_image }}"
+          kubectl -n "$NAMESPACE" rollout status deployment/edusage-backend --timeout=300s
+          kubectl -n "$NAMESPACE" rollout status deployment/edusage-frontend --timeout=300s
+
+      - name: Smoke health check
+        run: |
+          kubectl -n "$NAMESPACE" exec deploy/edusage-backend -- curl -fsS http://127.0.0.1:8000/health/ready
