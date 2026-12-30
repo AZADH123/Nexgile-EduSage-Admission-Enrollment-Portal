@@ -49,7 +49,10 @@ class User(Base, TimestampMixin):
         "Notification", back_populates="user", cascade="all, delete-orphan"
     )
     chat_conversations: Mapped[list["ChatConversation"]] = relationship(
-        "ChatConversation", back_populates="user", cascade="all, delete-orphan"
+        "ChatConversation",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        foreign_keys="ChatConversation.user_id",
     )
 
     @property

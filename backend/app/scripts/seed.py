@@ -40,6 +40,7 @@ from app.models.financial import FinancialAidAward, Scholarship, ScholarshipAppl
 from app.models.review import (
     AdmissionDecision,
     AdmissionRubric,
+    EnrollmentRecord,
     ReviewAssignment,
     ReviewComment,
     Reviewer,

@@ -60,6 +60,8 @@ The platform centralizes student recruitment, applications, document verificatio
 
 ## 4. System Architecture
 
+![Nexgile–EduSage Architecture Flow](./project_pictures/EduSage_visual_flow.gif)
+
 ```mermaid
 flowchart LR
     U[Users: Student / Admin / Reviewer / Counselor / FinAid / Recruiter] --> FE[React + Vite SPA\nNginx :3000]
