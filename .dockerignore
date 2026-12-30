@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+frontend/node_modules
+frontend/dist
+backend/.venv
+backend/data/*.db
+backend/data/*.db-*
+backend/uploads/*
+__pycache__
+*.pyc
+.pytest_cache
+.env
+*.md
+!README.md
