@@ -1,25 +1,16 @@
-# System & AWS Cloud Architecture
+# Nexgile-EduSage Architecture Overview
 
-## Overview
+## Active Runtime Stack (`main` branch)
 
-Nexgile–EduSage v2.0 upgrades the modular monolith to a cloud-native **Amazon EKS + RDS PostgreSQL (pgvector) + Amazon S3 + AWS Bedrock + ElastiCache Redis** architecture with strict network isolation and least-privilege IAM.
+- **Frontend:** React 18, Vite 6, TypeScript, Tailwind CSS, Material UI, React Router DOM, Axios, TanStack Query, React Hook Form, Zod, Recharts, Lucide React.
+- **Backend:** Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2.0, Alembic, Psycopg 3, JWT + Argon2id.
+- **Database:** PostgreSQL 16 (`pgvector/pgvector:pg16`, port `5432`, persistent volume `edusage_postgres_data`) + pgAdmin 4 (port `5050`).
+- **AI / ML:** Scikit-learn, NumPy, TF-IDF RAG fallback, `boto3` + `langchain` + `langchain-aws` + `langgraph` installed for Bedrock/OpenAI/Gemini upgrade.
 
-```mermaid
-flowchart TB
-    Users[Students / Reviewers / Admins / Counselors] -->|HTTPS 443| ALB[AWS Application Load Balancer\nACM TLS + WAF]
-    ALB --> FE[EKS Frontend Pods\nUnprivileged Nginx :8080]
-    FE -->|/api/v1/*| BE[EKS Backend Pods\nFastAPI + Uvicorn :8000]
-    BE -->|SSL 5432 private subnet| RDS[(Amazon RDS PostgreSQL 16\n+ pgvector HNSW)]
-    BE -->|6379 private subnet| REDIS[(ElastiCache Redis)]
-    BE -->|Pod Identity IAM| S3[(Amazon S3\nPrivate SSE-AES256)]
-    BE -->|Pod Identity IAM| BEDROCK[AWS Bedrock\nClaude Converse + Titan v2]
-    BE -->|Pod Identity IAM| SM[AWS Secrets Manager]
-    BE -->|/metrics| PROM[Prometheus & Grafana]
-    EKS[Amazon EKS Cluster Logs] --> CW[Amazon CloudWatch]
-```
+## Layered Backend Pattern
 
-## Network Tiers
+`api/routes/*` (thin HTTP + RBAC + Pydantic validation) → `services/*` (business logic, state machines, analytics, reporting, exports, ML, RAG) → `models/*` (SQLAlchemy 2.0 ORM) → PostgreSQL 16 (`DATABASE_URL`).
 
-- **Public Subnets:** Application Load Balancer and NAT Gateways only.
-- **Private App Subnets:** EKS worker nodes running frontend & backend pods.
-- **Isolated DB Subnets:** RDS PostgreSQL (`publicly_accessible = false`), no internet route.
+## Governance Principle
+
+All ML predictions, forecasts, and RAG responses are strictly advisory decision-support tools. Final admission decisions require explicit `human_approved: true` confirmation by an authorized human role.

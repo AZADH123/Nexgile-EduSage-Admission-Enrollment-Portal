@@ -1,4 +1,5 @@
 services:
+<<<<<<< HEAD
   postgres:
     image: pgvector/pgvector:pg16
     container_name: edusage-postgres
@@ -43,10 +44,16 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: edusage-backend
+=======
+  # PostgreSQL Database
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: edusage-postgres
+>>>>>>> f723592f8e754092ba74df80c747f39737602f44
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+
     environment:
+<<<<<<< HEAD
       APP_ENV: ${APP_ENV:-development}
       DEBUG: ${DEBUG:-false}
       SECRET_KEY: ${SECRET_KEY:-change-me-in-production-use-secrets-manager}
@@ -79,38 +86,78 @@ services:
       timeout: 5s
       retries: 5
       start_period: 25s
+=======
+      POSTGRES_DB: nexgile_edusage
+      POSTGRES_USER: edusage_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-password}
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - edusage_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edusage_app -d nexgile_edusage"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+>>>>>>> f723592f8e754092ba74df80c747f39737602f44
     networks:
       - edusage-net
 
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_BASE_URL: /api/v1
-    container_name: edusage-frontend
+  # pgAdmin Database Management
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: edusage-pgadmin
     restart: unless-stopped
+
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@nexgile.com
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-change-this-pgadmin-password}
+
     ports:
+<<<<<<< HEAD
       - "3000:8080"
+=======
+      - "5050:80"
+
+    volumes:
+      - edusage_pgadmin_data:/var/lib/pgadmin
+
+>>>>>>> f723592f8e754092ba74df80c747f39737602f44
     depends_on:
-      backend:
+      postgres:
         condition: service_healthy
+<<<<<<< HEAD
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 20s
       timeout: 5s
       retries: 3
       start_period: 10s
+=======
+
+>>>>>>> f723592f8e754092ba74df80c747f39737602f44
     networks:
       - edusage-net
 
 volumes:
+<<<<<<< HEAD
   edusage_pg_data:
     name: edusage_pg_data
   edusage_redis_data:
     name: edusage_redis_data
   edusage_uploads:
     name: edusage_uploads
+=======
+  edusage_postgres_data:
+    name: edusage_postgres_data
+
+  edusage_pgadmin_data:
+    name: edusage_pgadmin_data
+>>>>>>> f723592f8e754092ba74df80c747f39737602f44
 
 networks:
   edusage-net:

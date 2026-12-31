@@ -40,6 +40,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Events & Advising', to: '/student/events', icon: <Calendar className="h-4 w-4" />, roles: ['STUDENT'] },
   // Admin
   { label: 'Admin Analytics', to: '/admin', icon: <LayoutDashboard className="h-4 w-4" />, roles: ['INSTITUTION_ADMIN', 'ADMISSION_OFFICER'] },
+  { label: 'Reports & Forecasts', to: '/admin/analytics', icon: <FileText className="h-4 w-4" />, roles: ['INSTITUTION_ADMIN', 'ADMISSION_OFFICER', 'FINANCIAL_AID_OFFICER', 'RECRUITMENT_MANAGER'] },
   { label: 'Applications & Decisions', to: '/admin/applications', icon: <FileText className="h-4 w-4" />, roles: ['INSTITUTION_ADMIN', 'ADMISSION_OFFICER'] },
   { label: 'Programs, Users & RAG', to: '/admin/management', icon: <Settings className="h-4 w-4" />, roles: ['INSTITUTION_ADMIN', 'ADMISSION_OFFICER'] },
   // Reviewer
