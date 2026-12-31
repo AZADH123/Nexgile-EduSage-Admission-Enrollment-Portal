@@ -45,6 +45,12 @@ from app.models.engagement import (
     KnowledgeDocument,
     Notification,
 )
+from app.models.analytics import (
+    Cohort,
+    EnrollmentForecast,
+    ReportSchedule,
+    SavedReport,
+)
 
 __all__ = [
     "User",
@@ -84,4 +90,8 @@ __all__ = [
     "ChatConversation",
     "ChatMessage",
     "KnowledgeDocument",
+    "Cohort",
+    "EnrollmentForecast",
+    "SavedReport",
+    "ReportSchedule",
 ]

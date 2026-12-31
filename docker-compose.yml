@@ -1,62 +1,59 @@
 services:
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: edusage-backend
+  # PostgreSQL Database
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: edusage-postgres
     restart: unless-stopped
-    ports:
-      - "8000:8000"
+
     environment:
-      APP_ENV: production
-      DEBUG: "false"
-      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-nexgile-edusage-2026}
-      DATABASE_URL: sqlite:////app/data/nexgile_edusage.db
-      UPLOAD_DIR: /app/uploads
-      CORS_ORIGINS: http://localhost:3000,http://localhost:5173,http://localhost:80,http://localhost
-      AI_PROVIDER: ${AI_PROVIDER:-fallback}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      OCR_PROVIDER: ${OCR_PROVIDER:-mock}
+      POSTGRES_DB: nexgile_edusage
+      POSTGRES_USER: edusage_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-this-password}
+
+    ports:
+      - "5432:5432"
+
     volumes:
-      - edusage_db_data:/app/data
-      - edusage_uploads:/app/uploads
+      - edusage_postgres_data:/var/lib/postgresql/data
+
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health"]
-      interval: 20s
+      test: ["CMD-SHELL", "pg_isready -U edusage_app -d nexgile_edusage"]
+      interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+
     networks:
       - edusage-net
 
-  frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_BASE_URL: /api/v1
-    container_name: edusage-frontend
+  # pgAdmin Database Management
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: edusage-pgadmin
     restart: unless-stopped
+
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@nexgile.com
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-change-this-pgadmin-password}
+
     ports:
-      - "3000:80"
+      - "5050:80"
+
+    volumes:
+      - edusage_pgadmin_data:/var/lib/pgadmin
+
     depends_on:
-      backend:
+      postgres:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
-      interval: 20s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
+
     networks:
       - edusage-net
 
 volumes:
-  edusage_db_data:
-    name: edusage_db_data
-  edusage_uploads:
-    name: edusage_uploads
+  edusage_postgres_data:
+    name: edusage_postgres_data
+
+  edusage_pgadmin_data:
+    name: edusage_pgadmin_data
 
 networks:
   edusage-net:

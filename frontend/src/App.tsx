@@ -14,6 +14,7 @@ import { StudentApplicationsPage } from './pages/student/StudentApplicationsPage
 import { StudentScholarshipsPage } from './pages/student/StudentScholarshipsPage';
 import { StudentEventsPage } from './pages/student/StudentEventsPage';
 import { AdminDashboard } from './pages/admin/AdminDashboard';
+import { AdminAnalyticsPage } from './pages/admin/AdminAnalyticsPage';
 import { AdminApplicationsPage } from './pages/admin/AdminApplicationsPage';
 import { AdminManagementPage } from './pages/admin/AdminManagementPage';
 import { ReviewerDashboard } from './pages/reviewer/ReviewerDashboard';
@@ -63,6 +64,7 @@ export function App() {
 
                 {/* Admin Portal */}
                 <Route path="/admin" element={<ProtectedRoute allowedRoles={['INSTITUTION_ADMIN', 'ADMISSION_OFFICER']}><Layout><AdminDashboard /></Layout></ProtectedRoute>} />
+                <Route path="/admin/analytics" element={<ProtectedRoute allowedRoles={['INSTITUTION_ADMIN', 'ADMISSION_OFFICER', 'FINANCIAL_AID_OFFICER', 'RECRUITMENT_MANAGER']}><Layout><AdminAnalyticsPage /></Layout></ProtectedRoute>} />
                 <Route path="/admin/applications" element={<ProtectedRoute allowedRoles={['INSTITUTION_ADMIN', 'ADMISSION_OFFICER']}><Layout><AdminApplicationsPage /></Layout></ProtectedRoute>} />
                 <Route path="/admin/management" element={<ProtectedRoute allowedRoles={['INSTITUTION_ADMIN', 'ADMISSION_OFFICER']}><Layout><AdminManagementPage /></Layout></ProtectedRoute>} />
 
