@@ -13,7 +13,6 @@ The platform centralizes student recruitment, applications, document verificatio
 ---
 
 ## Table of Contents
-
 1. [Business Objectives](#1-business-objectives)
 2. [Functional Modules & Dashboards](#2-functional-modules--dashboards)
 3. [Technology Stack](#3-technology-stack)
