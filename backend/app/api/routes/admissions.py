@@ -1,5 +1,3 @@
-"""Admission decisions (with mandatory human approval), admission letters, waitlist, offers, and appeals."""
-
 from datetime import datetime, timezone
 import secrets
 
